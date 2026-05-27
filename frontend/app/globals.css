@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --sidebar: #ffffff;
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+  --border: #e2e8f0;
+  --primary: #16a34a;
+  --primary-foreground: #ffffff;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-sidebar: var(--sidebar);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--primary) 35%, transparent);
+  color: var(--foreground);
+}
+
+.finance-light .bg-\[\#09090b\],
+.finance-light .bg-zinc-950,
+.finance-light .bg-\[\#0d0d10\] {
+  background-color: #ffffff !important;
+}
+
+.finance-light .bg-zinc-900 {
+  background-color: #f8fafc !important;
+}
+
+.finance-light .bg-zinc-800 {
+  background-color: #e2e8f0 !important;
+}
+
+.finance-light .bg-zinc-700 {
+  background-color: #cbd5e1 !important;
+}
+
+.finance-light .border-zinc-800,
+.finance-light .border-zinc-700 {
+  border-color: #e2e8f0 !important;
+}
+
+.finance-light .hover\:bg-zinc-900:hover {
+  background-color: #f1f5f9 !important;
+}
+
+.finance-light .text-zinc-50,
+.finance-light .text-zinc-100 {
+  color: #0f172a !important;
+}
+
+.finance-light .text-zinc-300 {
+  color: #334155 !important;
+}
+
+.finance-light .text-zinc-400 {
+  color: #475569 !important;
+}
+
+.finance-light .text-zinc-500 {
+  color: #64748b !important;
+}
+
+.finance-light .text-zinc-700 {
+  color: #1e293b !important;
+}
+
+.finance-light .text-emerald-300 {
+  color: #047857 !important;
+}
+
+.finance-light .text-sky-300 {
+  color: #0369a1 !important;
+}
+
+.finance-light .text-violet-300 {
+  color: #7c3aed !important;
+}
+
+.finance-light .text-amber-300 {
+  color: #b45309 !important;
+}
+
+.finance-light .text-cyan-300 {
+  color: #0e7490 !important;
+}
+
+.finance-light .text-orange-300 {
+  color: #c2410c !important;
+}
+
+.finance-light .text-lime-300 {
+  color: #4d7c0f !important;
+}
+
+.finance-light .text-rose-300 {
+  color: #be123c !important;
+}
+
+.finance-light .text-emerald-200 {
+  color: #047857 !important;
+}
+
+.finance-light .text-emerald-100\/80 {
+  color: rgba(4, 120, 87, 0.8) !important;
+}
+
+.finance-light .text-sky-100 {
+  color: #0c4a6e !important;
+}
+
+.finance-light .text-sky-50\/80 {
+  color: rgba(12, 74, 110, 0.8) !important;
+}

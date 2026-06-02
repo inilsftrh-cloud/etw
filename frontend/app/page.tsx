@@ -1,11 +1,22 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  ProjectApiPanel,
+  RevenueApiPanel,
+  RevenueYearGrid,
+  type RevenueYearSummary,
+} from "../components/RevenueApiPanel";
+import { ExpenseApiPanel, type ExpenseSummary } from "../components/ExpenseApiPanel";
+import { EmployeeApiPanel } from "../components/EmployeeApiPanel";
 import { RevenueRegisterModal } from "../components/RevenueRegisterModal";
+import type { Revenue } from "../lib/api";
 
 type View =
   | "dashboard"
   | "revenue"
+  | "project"
+  | "employee"
   | "expense"
   | "workforce"
   | "cashflow"
@@ -31,6 +42,31 @@ type KpiCard = {
   note: string;
   tone: Tone;
 };
+
+type RevenueSummaryLine = {
+  label: string;
+  value: number;
+  count?: number;
+  tone: Tone;
+  note?: string;
+};
+
+const emptyRevenueSummary: RevenueYearSummary = {
+  confirmedRevenue: 0,
+  confirmedRevenueCount: 0,
+  receivedRevenue: 0,
+  receivedRevenueCount: 0,
+  outstandingRevenue: 0,
+  outstandingRevenueCount: 0,
+  forecastRevenue: 0,
+  forecastRevenueCount: 0,
+  targetRevenue: 0,
+  targetRevenueCount: 0,
+};
+
+function formatWon(value: number) {
+  return `${Math.round(value).toLocaleString()}원`;
+}
 
 type ReserveRow = {
   label: string;
@@ -109,19 +145,6 @@ type RevenueOtherRow = {
   memo: string;
 };
 
-type ExpenseRow = {
-  date: string;
-  item: string;
-  category: string;
-  amount: string;
-  vatIncluded: string;
-  vat: string;
-  correction: string;
-  status: string;
-  tone: Tone;
-  memo: string;
-};
-
 type WorkforceRow = {
   name: string;
   role: string;
@@ -160,6 +183,54 @@ type ProjectPnLRow = {
   margin: string;
   tone: Tone;
   memo: string;
+};
+
+type ProjectStaffingMember = {
+  name: string;
+  role: string;
+  allocation: number;
+  monthlyCost: number;
+  tone: Tone;
+};
+
+type ProjectPlanningRow = {
+  project: string;
+  client: string;
+  category: string;
+  manager: string;
+  stage: string;
+  startDate: string;
+  endDate: string;
+  expectedRevenue: number;
+  monthlyLaborCost: number;
+  expectedGrossProfit: number;
+  margin: number;
+  staffingNeed: string;
+  tone: Tone;
+  members: ProjectStaffingMember[];
+};
+
+type WorkforceAllocationDraftRow = {
+  name: string;
+  role: string;
+  employment: string;
+  primaryProject: string;
+  secondaryProject: string;
+  allocation: number;
+  monthlyCost: number;
+  availability: string;
+  note: string;
+  tone: Tone;
+};
+
+type StaffingDemandRow = {
+  project: string;
+  role: string;
+  headcount: string;
+  startDate: string;
+  urgency: string;
+  note: string;
+  tone: Tone;
 };
 
 type ClosingTaskRow = {
@@ -201,6 +272,8 @@ type SettingRow = {
 const menuItems: MenuItem[] = [
   { label: "대시보드", view: "dashboard" },
   { label: "매출 관리", view: "revenue" },
+  { label: "프로젝트 관리", view: "project" },
+  { label: "인사 관리", view: "employee" },
   { label: "지출 관리", view: "expense" },
   { label: "인건비 관리", view: "workforce" },
   { label: "현금 흐름", view: "cashflow" },
@@ -209,9 +282,17 @@ const menuItems: MenuItem[] = [
   { label: "설정", view: "settings" },
 ];
 
+const activeViewStorageKey = "etw.active-view";
+
+function isView(value: string): value is View {
+  return menuItems.some((item) => item.view === value);
+}
+
 const viewTitles: Record<View, string> = {
   dashboard: "대시보드",
   revenue: "매출 관리",
+  project: "프로젝트 관리",
+  employee: "인사 관리",
   expense: "지출 관리",
   workforce: "인건비 관리",
   cashflow: "현금 흐름",
@@ -236,6 +317,15 @@ const toneBars: Record<Tone, string> = {
   rose: "bg-rose-500",
   violet: "bg-violet-500",
   slate: "bg-slate-500",
+};
+
+const amountToneStyles: Record<Tone, string> = {
+  emerald: "border-emerald-100 bg-emerald-50 text-emerald-800",
+  sky: "border-sky-100 bg-sky-50 text-sky-800",
+  amber: "border-amber-100 bg-amber-50 text-amber-800",
+  rose: "border-rose-100 bg-rose-50 text-rose-800",
+  violet: "border-violet-100 bg-violet-50 text-violet-800",
+  slate: "border-slate-200 bg-slate-50 text-slate-800",
 };
 
 const dashboardKpis: KpiCard[] = [
@@ -543,105 +633,6 @@ const revenueForecastRows: ForecastRow[] = [
   { year: "2028", target: "2,600,000,000원", actual: "예측", rate: 0 },
 ];
 
-const expenseTabs: readonly TabItem[] = [
-  { label: "전체", value: "전체" },
-  { label: "인건비", value: "인건비" },
-  { label: "관리비", value: "관리비" },
-  { label: "운영비", value: "운영비" },
-  { label: "용역비", value: "용역비" },
-  { label: "보정비", value: "보정비" },
-];
-
-const expenseRows: ExpenseRow[] = [
-  {
-    date: "2026.05.31",
-    item: "급여 정산",
-    category: "인건비",
-    amount: "52,000,000원",
-    vatIncluded: "부가세 없음",
-    vat: "0원",
-    correction: "0원",
-    status: "예정",
-    tone: "rose",
-    memo: "월말 급여 기준",
-  },
-  {
-    date: "2026.05.28",
-    item: "사무실 임차료",
-    category: "관리비",
-    amount: "8,500,000원",
-    vatIncluded: "포함",
-    vat: "772,727원",
-    correction: "0원",
-    status: "지급완료",
-    tone: "emerald",
-    memo: "관리비는 부가세 포함으로 표출",
-  },
-  {
-    date: "2026.06.03",
-    item: "클라우드 운영비",
-    category: "운영비",
-    amount: "4,200,000원",
-    vatIncluded: "포함",
-    vat: "381,818원",
-    correction: "-320,000원",
-    status: "예정",
-    tone: "amber",
-    memo: "운영비는 부가세 포함",
-  },
-  {
-    date: "2026.06.07",
-    item: "외주개발",
-    category: "용역비",
-    amount: "12,000,000원",
-    vatIncluded: "제외",
-    vat: "0원",
-    correction: "1,100,000원",
-    status: "지연",
-    tone: "rose",
-    memo: "용역비는 부가세 제외",
-  },
-  {
-    date: "2026.06.10",
-    item: "전기료 차액",
-    category: "보정비",
-    amount: "1,430,000원",
-    vatIncluded: "포함",
-    vat: "130,000원",
-    correction: "+130,000원",
-    status: "예정",
-    tone: "sky",
-    memo: "보정금액 별도 표출",
-  },
-];
-
-const expenseSummaryKpis: KpiCard[] = [
-  {
-    title: "예상지출",
-    value: "112,400,000원",
-    note: "예상금액 기준",
-    tone: "amber",
-  },
-  {
-    title: "실제지출",
-    value: "84,200,000원",
-    note: "실적 기준",
-    tone: "sky",
-  },
-  {
-    title: "보정금액",
-    value: "6,200,000원",
-    note: "추가 / 차감 보정",
-    tone: "rose",
-  },
-  {
-    title: "예약/충당",
-    value: "36,800,000원",
-    note: "VAT, 카드, 급여, 4대보험, 세금, 퇴직충당",
-    tone: "emerald",
-  },
-];
-
 const workforceTabs: readonly TabItem[] = [
   { label: "인원현황", value: "인원현황" },
   { label: "급여", value: "급여" },
@@ -676,6 +667,175 @@ const workforceRows: WorkforceRow[] = [
     monthlyPay: "4,400,000원",
     status: "채용예정",
     tone: "amber",
+  },
+];
+
+const projectPlanningRows: ProjectPlanningRow[] = [
+  {
+    project: "KENCIS 고도화 3차",
+    client: "한국환경공단",
+    category: "SI",
+    manager: "김민수 PM",
+    stage: "수행",
+    startDate: "2026.04",
+    endDate: "2026.12",
+    expectedRevenue: 620000000,
+    monthlyLaborCost: 24800000,
+    expectedGrossProfit: 198000000,
+    margin: 31.9,
+    staffingNeed: "백엔드 1명 추가 필요",
+    tone: "emerald",
+    members: [
+      { name: "김민수", role: "PM", allocation: 70, monthlyCost: 6200000, tone: "emerald" },
+      { name: "박지현", role: "Backend", allocation: 100, monthlyCost: 5800000, tone: "sky" },
+      { name: "최유진", role: "Frontend", allocation: 85, monthlyCost: 5400000, tone: "violet" },
+      { name: "정서현", role: "QA", allocation: 45, monthlyCost: 3400000, tone: "amber" },
+    ],
+  },
+  {
+    project: "MeCar 기능개선",
+    client: "한국자동차환경협회",
+    category: "SM",
+    manager: "박지현 PL",
+    stage: "준비",
+    startDate: "2026.06",
+    endDate: "2026.11",
+    expectedRevenue: 180000000,
+    monthlyLaborCost: 13100000,
+    expectedGrossProfit: 72400000,
+    margin: 40.2,
+    staffingNeed: "디자이너 0.5명 검토",
+    tone: "sky",
+    members: [
+      { name: "박지현", role: "Backend", allocation: 45, monthlyCost: 5800000, tone: "sky" },
+      { name: "오세훈", role: "Frontend", allocation: 55, monthlyCost: 5100000, tone: "emerald" },
+      { name: "이도윤", role: "Designer", allocation: 30, monthlyCost: 4400000, tone: "amber" },
+    ],
+  },
+  {
+    project: "서울시 위원회 유지관리",
+    client: "서울시",
+    category: "SM",
+    manager: "최유진 PM",
+    stage: "안정화",
+    startDate: "2026.01",
+    endDate: "2026.12",
+    expectedRevenue: 132000000,
+    monthlyLaborCost: 9600000,
+    expectedGrossProfit: 48600000,
+    margin: 36.8,
+    staffingNeed: "현 수준 유지 가능",
+    tone: "amber",
+    members: [
+      { name: "최유진", role: "Frontend", allocation: 35, monthlyCost: 5400000, tone: "violet" },
+      { name: "정서현", role: "QA", allocation: 35, monthlyCost: 3400000, tone: "amber" },
+      { name: "한지호", role: "Support", allocation: 40, monthlyCost: 3100000, tone: "slate" },
+    ],
+  },
+];
+
+const workforceAllocationDraftRows: WorkforceAllocationDraftRow[] = [
+  {
+    name: "김민수",
+    role: "PM",
+    employment: "정규직",
+    primaryProject: "KENCIS 고도화 3차",
+    secondaryProject: "사전 제안 검토",
+    allocation: 85,
+    monthlyCost: 6200000,
+    availability: "여유 15%",
+    note: "착수 회의와 산출물 승인 담당",
+    tone: "emerald",
+  },
+  {
+    name: "박지현",
+    role: "Backend",
+    employment: "정규직",
+    primaryProject: "KENCIS 고도화 3차",
+    secondaryProject: "MeCar 기능개선",
+    allocation: 100,
+    monthlyCost: 5800000,
+    availability: "추가 배정 어려움",
+    note: "6월 말까지 API 개편 집중",
+    tone: "sky",
+  },
+  {
+    name: "최유진",
+    role: "Frontend",
+    employment: "정규직",
+    primaryProject: "MeCar 기능개선",
+    secondaryProject: "서울시 위원회 유지관리",
+    allocation: 90,
+    monthlyCost: 5400000,
+    availability: "여유 10%",
+    note: "운영 건 병행으로 산출물 일정 주의",
+    tone: "violet",
+  },
+  {
+    name: "이도윤",
+    role: "Designer",
+    employment: "계약직",
+    primaryProject: "MeCar 기능개선",
+    secondaryProject: "-",
+    allocation: 30,
+    monthlyCost: 4400000,
+    availability: "즉시 추가 가능",
+    note: "와이어프레임 이후 투입 확대 가능",
+    tone: "amber",
+  },
+  {
+    name: "정서현",
+    role: "QA",
+    employment: "정규직",
+    primaryProject: "서울시 위원회 유지관리",
+    secondaryProject: "KENCIS 고도화 3차",
+    allocation: 80,
+    monthlyCost: 3400000,
+    availability: "여유 20%",
+    note: "통합테스트 주간에 100% 전환 예정",
+    tone: "emerald",
+  },
+  {
+    name: "한지호",
+    role: "Support",
+    employment: "계약직",
+    primaryProject: "서울시 위원회 유지관리",
+    secondaryProject: "-",
+    allocation: 40,
+    monthlyCost: 3100000,
+    availability: "즉시 추가 가능",
+    note: "SM 고객 대응 및 월 정기 점검 담당",
+    tone: "slate",
+  },
+];
+
+const staffingDemandRows: StaffingDemandRow[] = [
+  {
+    project: "KENCIS 고도화 3차",
+    role: "Backend",
+    headcount: "1명",
+    startDate: "2026.06.15",
+    urgency: "높음",
+    note: "중도 검수 전 API 개발 집중 투입 필요",
+    tone: "rose",
+  },
+  {
+    project: "MeCar 기능개선",
+    role: "Designer",
+    headcount: "0.5명",
+    startDate: "2026.06.20",
+    urgency: "중간",
+    note: "운영 화면 리디자인 검토 단계",
+    tone: "amber",
+  },
+  {
+    project: "서울시 위원회 유지관리",
+    role: "QA",
+    headcount: "0.3명",
+    startDate: "2026.07.01",
+    urgency: "낮음",
+    note: "정기 점검 일정에 맞춰 탄력 배정 가능",
+    tone: "sky",
   },
 ];
 
@@ -973,6 +1133,71 @@ function MetricCard({ title, value, note, tone }: KpiCard) {
   );
 }
 
+function RevenueSummaryCard({
+  title,
+  subtitle,
+  tone,
+  marker,
+  lines,
+}: {
+  title: string;
+  subtitle: string;
+  tone: Tone;
+  marker: string;
+  lines: RevenueSummaryLine[];
+}) {
+  const amountClass = "text-lg font-semibold tracking-tight";
+
+  return (
+    <Surface className="h-full overflow-hidden">
+      <div className={`h-1 ${barClass(tone)}`} />
+      <div className="p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3">
+          <span
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-sm font-bold ${toneClass(tone)}`}
+            aria-hidden="true"
+          >
+            {marker}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-slate-900">{title}</p>
+            <p className="mt-1 text-xs leading-5 text-slate-500">{subtitle}</p>
+          </div>
+          <span className={`inline-flex shrink-0 rounded-md border px-2 py-1 text-[11px] font-medium ${toneClass(tone)}`}>
+            요약
+          </span>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {lines.map((line) => (
+            <div
+              key={line.label}
+              className="flex items-start justify-between gap-4 border-b border-slate-100 pb-3 last:border-b-0 last:pb-0"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-700">{line.label}</p>
+                {line.note ? (
+                  <p className="mt-1 text-xs leading-5 text-slate-500">{line.note}</p>
+                ) : null}
+              </div>
+              <div className={`shrink-0 rounded-lg border px-3 py-2 text-right shadow-sm ${amountToneStyles[line.tone]}`}>
+                <div className="flex items-baseline justify-end gap-1">
+                  {typeof line.count === "number" ? (
+                    <span className="text-xs font-medium tabular-nums opacity-70">
+                      {line.count.toLocaleString()}건
+                    </span>
+                  ) : null}
+                  <p className={`tabular-nums ${amountClass}`}>{formatWon(line.value)}</p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Surface>
+  );
+}
+
 function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <span
@@ -983,6 +1208,284 @@ function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
     >
       {children}
     </span>
+  );
+}
+
+function AllocationBar({ value, tone }: { value: number; tone: Tone }) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+        <div
+          className={["h-full rounded-full", barClass(tone)].join(" ")}
+          style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
+        />
+      </div>
+      <span className="w-12 shrink-0 text-right text-xs font-semibold tabular-nums text-slate-600">
+        {value}%
+      </span>
+    </div>
+  );
+}
+
+function ProjectPlanningDraftBoard() {
+  const assignedPeople = new Set(
+    projectPlanningRows.flatMap((row) => row.members.map((member) => member.name)),
+  ).size;
+  const avgMargin =
+    projectPlanningRows.reduce((sum, row) => sum + row.margin, 0) /
+    projectPlanningRows.length;
+  const totalGrossProfit = projectPlanningRows.reduce(
+    (sum, row) => sum + row.expectedGrossProfit,
+    0,
+  );
+
+  return (
+    <section className="space-y-4">
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <MetricCard title="진행 초안 프로젝트" value={`${projectPlanningRows.length}개`} note="배정/수익성 시뮬레이션 기준" tone="sky" />
+        <MetricCard title="배정 인원" value={`${assignedPeople}명`} note="중복 제외 기준" tone="emerald" />
+        <MetricCard title="평균 예상 마진" value={`${avgMargin.toFixed(1)}%`} note="인건비 반영 초안" tone="amber" />
+        <MetricCard title="예상 총이익" value={formatWon(totalGrossProfit)} note="프로젝트별 누적 합산" tone="violet" />
+      </section>
+
+      <Surface className="p-5">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">배정/수익성 초안</h3>
+            <p className="mt-1 text-sm text-slate-500">
+              프로젝트별 배정 인력, 월 인건비, 예상 마진을 한 화면에서 검토합니다.
+            </p>
+          </div>
+          <Badge tone="slate">프로젝트-인력 연동 초안</Badge>
+        </div>
+
+        <div className="mt-5 grid gap-4 xl:grid-cols-[1.35fr_0.65fr]">
+          <div className="space-y-3">
+            {projectPlanningRows.map((row) => (
+              <div key={row.project} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-base font-semibold text-slate-900">{row.project}</p>
+                      <Badge tone={row.tone}>{row.stage}</Badge>
+                      <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        {row.category}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm text-slate-500">
+                      {row.client} · {row.manager} · {row.startDate} ~ {row.endDate}
+                    </p>
+                  </div>
+                  <p className="text-xs font-medium text-slate-500">{row.staffingNeed}</p>
+                </div>
+
+                <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                    <p className="text-xs text-slate-500">배정 인원</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">
+                      {row.members.length}명
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                    <p className="text-xs text-slate-500">월 인건비</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">
+                      {formatWon(row.monthlyLaborCost)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                    <p className="text-xs text-slate-500">예상 매출</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">
+                      {formatWon(row.expectedRevenue)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                    <p className="text-xs text-slate-500">예상 총이익</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">
+                      {formatWon(row.expectedGrossProfit)} · {row.margin.toFixed(1)}%
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                  {row.members.map((member) => (
+                    <div key={`${row.project}-${member.name}`} className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-medium text-slate-900">{member.name}</p>
+                          <p className="mt-1 text-xs text-slate-500">{member.role}</p>
+                        </div>
+                        <Badge tone={member.tone}>{member.allocation}% 배정</Badge>
+                      </div>
+                      <p className="mt-2 text-xs text-slate-500">
+                        월 원가 {formatWon(member.monthlyCost)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-4">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <h4 className="text-sm font-semibold text-slate-900">연동 흐름 초안</h4>
+              <div className="mt-3 space-y-2">
+                {[
+                  "인사 관리에서 인원별 기본정보와 가용 상태를 관리합니다.",
+                  "프로젝트 관리에서 PM이 프로젝트별 투입 인원을 배정합니다.",
+                  "매출관리의 SI/SM 계약 금액과 연결해 예상 수익성을 계산합니다.",
+                  "월말에는 실제 투입률과 인건비를 반영해 프로젝트 손익을 보정합니다.",
+                ].map((item) => (
+                  <div key={item} className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-600">
+                    {item}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <h4 className="text-sm font-semibold text-slate-900">현재 배정 요청</h4>
+              <div className="mt-3 space-y-2">
+                {staffingDemandRows.map((row) => (
+                  <div key={`${row.project}-${row.role}`} className="rounded-lg border border-slate-200 bg-white px-3 py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-medium text-slate-900">{row.project}</p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {row.role} · {row.headcount} · {row.startDate}
+                        </p>
+                      </div>
+                      <Badge tone={row.tone}>{row.urgency}</Badge>
+                    </div>
+                    <p className="mt-2 text-xs leading-5 text-slate-500">{row.note}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </Surface>
+    </section>
+  );
+}
+
+function WorkforcePlanningDraftBoard() {
+  const averageAllocation =
+    workforceAllocationDraftRows.reduce((sum, row) => sum + row.allocation, 0) /
+    workforceAllocationDraftRows.length;
+  const availableCount = workforceAllocationDraftRows.filter(
+    (row) => row.allocation < 60,
+  ).length;
+  const allocatedLaborCost = workforceAllocationDraftRows.reduce(
+    (sum, row) => sum + row.monthlyCost * (row.allocation / 100),
+    0,
+  );
+
+  return (
+    <section className="space-y-4">
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <MetricCard title="핵심 배정 인력" value={`${workforceAllocationDraftRows.length}명`} note="프로젝트 연동 초안 기준" tone="sky" />
+        <MetricCard title="평균 투입률" value={`${averageAllocation.toFixed(0)}%`} note="주배정 + 보조배정 포함" tone="emerald" />
+        <MetricCard title="즉시 추가 가능" value={`${availableCount}명`} note="현재 60% 미만 배정 인원" tone="amber" />
+        <MetricCard title="배부 월 인건비" value={formatWon(allocatedLaborCost)} note="배정률 반영 금액" tone="rose" />
+      </section>
+
+      <Surface className="p-5">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">인력 배정 초안</h3>
+            <p className="mt-1 text-sm text-slate-500">
+              인원별 투입률과 프로젝트 배정을 관리하고, 프로젝트 수익성 계산의 원가 기초로 사용합니다.
+            </p>
+          </div>
+          <Badge tone="slate">인력관리-프로젝트관리 연결</Badge>
+        </div>
+
+        <div className="mt-5 grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
+          <div className="overflow-x-auto">
+            <table className="min-w-full border-separate border-spacing-0">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-[0.16em] text-slate-500">
+                  <th className="border-b border-slate-200 px-4 py-3">이름</th>
+                  <th className="border-b border-slate-200 px-4 py-3">역할</th>
+                  <th className="border-b border-slate-200 px-4 py-3">주배정</th>
+                  <th className="border-b border-slate-200 px-4 py-3">보조배정</th>
+                  <th className="border-b border-slate-200 px-4 py-3">투입률</th>
+                  <th className="border-b border-slate-200 px-4 py-3">월 원가</th>
+                  <th className="border-b border-slate-200 px-4 py-3">가용 상태</th>
+                </tr>
+              </thead>
+              <tbody>
+                {workforceAllocationDraftRows.map((row) => (
+                  <tr key={row.name} className="align-top">
+                    <td className="border-b border-slate-100 px-4 py-4">
+                      <p className="font-medium text-slate-900">{row.name}</p>
+                      <p className="mt-1 text-xs text-slate-500">{row.employment}</p>
+                    </td>
+                    <td className="border-b border-slate-100 px-4 py-4 text-sm text-slate-600">
+                      {row.role}
+                    </td>
+                    <td className="border-b border-slate-100 px-4 py-4 text-sm text-slate-600">
+                      {row.primaryProject}
+                    </td>
+                    <td className="border-b border-slate-100 px-4 py-4 text-sm text-slate-600">
+                      {row.secondaryProject}
+                    </td>
+                    <td className="border-b border-slate-100 px-4 py-4">
+                      <div className="min-w-[132px]">
+                        <AllocationBar value={row.allocation} tone={row.tone} />
+                      </div>
+                    </td>
+                    <td className="border-b border-slate-100 px-4 py-4 text-sm font-medium text-slate-900">
+                      {formatWon(row.monthlyCost)}
+                    </td>
+                    <td className="border-b border-slate-100 px-4 py-4">
+                      <Badge tone={row.tone}>{row.availability}</Badge>
+                      <p className="mt-2 text-xs leading-5 text-slate-500">{row.note}</p>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="space-y-4">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <h4 className="text-sm font-semibold text-slate-900">배정 요청 큐</h4>
+              <div className="mt-3 space-y-2">
+                {staffingDemandRows.map((row) => (
+                  <div key={`queue-${row.project}-${row.role}`} className="rounded-lg border border-slate-200 bg-white px-3 py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-sm font-medium text-slate-900">{row.project}</p>
+                      <Badge tone={row.tone}>{row.urgency}</Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {row.role} · {row.headcount} · {row.startDate}
+                    </p>
+                    <p className="mt-2 text-xs leading-5 text-slate-500">{row.note}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <h4 className="text-sm font-semibold text-slate-900">운영 원칙 초안</h4>
+              <div className="mt-3 space-y-2">
+                {[
+                  "한 명의 기본 배정률은 70~85%를 기준으로 두고, 나머지는 운영/제안 대응 여유로 확보합니다.",
+                  "프로젝트 손익은 월 원가 x 배정률로 계산하고, 월말에 실제 투입률로 정산합니다.",
+                  "SM 운영 인력은 주배정 1개, 보조배정 1개까지를 기본으로 관리합니다.",
+                ].map((item) => (
+                  <div key={item} className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-600">
+                    {item}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </Surface>
+    </section>
   );
 }
 
@@ -1188,49 +1691,116 @@ function DashboardView() {
   );
 }
 
-function revenueCategoryForTab(tab: (typeof revenueTabs)[number]["value"]) {
-  switch (tab) {
-    case "프로젝트":
-      return "SI 용역";
-    case "SM":
-      return "SM 용역";
-    case "임대":
-      return "임대";
-    case "기타":
-      return "기타";
-    default:
-      return "SI 용역";
-  }
+function ProjectManagementView() {
+  const [projectYear, setProjectYear] = useState(new Date().getFullYear());
+
+  return (
+    <section className="space-y-5">
+      <PageIntro
+        eyebrow="프로젝트 관리"
+        title="프로젝트별 배정 인력과 수익성을 함께 관리하는 초안을 구성합니다."
+        description="프로젝트 관리는 인사 관리와 연결되어 누가 어느 프로젝트에 얼마나 투입되는지, 그 결과 월 인건비와 예상 수익성이 어떤지 함께 보는 흐름으로 설계합니다. 이 화면은 배정과 수익성 검토를 위한 초안입니다."
+        asideLabel="프로젝트 기준"
+        asideValue="프로젝트 기본정보 + 인사 후보 + 배정 인원 + 예상 수익성을 같은 화면에서 검토합니다."
+      />
+
+      <ProjectPlanningDraftBoard />
+
+      <Surface className="p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">프로젝트 기본정보 관리</h3>
+            <p className="mt-1 text-sm text-slate-500">
+              배정과 수익성 계산의 기준이 되는 프로젝트 기본정보를 등록, 수정, 삭제합니다.
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-slate-600">
+            조회년도
+            <input
+              type="number"
+              value={projectYear}
+              onChange={(event) => setProjectYear(Number(event.target.value))}
+              className="h-9 w-28 rounded-lg border border-slate-200 px-3 text-sm text-slate-900"
+            />
+          </label>
+        </div>
+
+        <div className="mt-5">
+          <ProjectApiPanel year={projectYear} />
+        </div>
+      </Surface>
+    </section>
+  );
+}
+
+function EmployeeManagementView() {
+  return (
+    <section className="space-y-5">
+      <PageIntro
+        eyebrow="인사 관리"
+        title="사번, 재직 상태, 학력, 자격, 계좌 정보를 한곳에서 관리합니다."
+        description="인사 관리에서 등록한 인원을 프로젝트 관리의 담당자 후보로 연결합니다. 엑셀 업로드와 다운로드로 기존 인사 명세도 빠르게 반영할 수 있습니다."
+        asideLabel="프로젝트 연동"
+        asideValue="재직 인원은 프로젝트 담당자 후보로 자동 연결되고, 숨김 처리된 인원은 목록에서 제외합니다."
+      />
+
+      <EmployeeApiPanel />
+    </section>
+  );
 }
 
 function RevenueManagementView() {
   const [tab, setTab] = useState<(typeof revenueTabs)[number]["value"]>("프로젝트");
+  const [selectedRevenueKinds, setSelectedRevenueKinds] = useState([
+    "SI",
+    "SM",
+    "컨설팅",
+    "임대",
+    "기타",
+  ]);
+  const [revenueYear, setRevenueYear] = useState(new Date().getFullYear());
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [editingRevenue, setEditingRevenue] = useState<Revenue | null>(null);
   const [registerNotice, setRegisterNotice] = useState<string | null>(null);
+  const [revenueRefreshKey, setRevenueRefreshKey] = useState(0);
+  const [revenueSummary, setRevenueSummary] =
+    useState<RevenueYearSummary>(emptyRevenueSummary);
+
+  function toggleRevenueKind(kind: string) {
+    setSelectedRevenueKinds((prev) =>
+      prev.includes(kind)
+        ? prev.filter((item) => item !== kind)
+        : [...prev, kind],
+    );
+  }
 
   return (
     <section className="space-y-5">
       <PageIntro
         eyebrow="매출 관리"
-        title="SI, SM, 컨설팅, 임대, 기타 수입을 수금 구조와 예상일 기준으로 관리합니다."
-        description="SI는 선금 / 중도금 / 잔금, SM은 월 / 분기 / 선금-잔금, 임대는 지정일 + 5일, 기타는 단일 건 수금 규칙으로 관리합니다. 프로젝트와 연결되는 매출은 하위 탭에서 함께 봅니다."
+        title="SI, SM, 컨설팅, 임대사업, 기타 수입을 수금 구조와 예상일 기준으로 관리합니다."
+        description="SI는 선금 / 중도금 / 잔금, SM은 월 / 분기 / 선금-잔금, 임대사업은 계약일 선납 월 단위, 기타는 단일 건 수금 규칙으로 관리합니다. SI/SM 용역 프로젝트 정보는 프로젝트 관리 메뉴에서 별도로 관리합니다."
         asideLabel="매출 등록 기준"
         asideValue="예상 완료일이 불명확한 경우 15일 기준 또는 말일 기준을 사용하고, 실제 입금일은 별도로 기록합니다."
       />
 
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={() => {
-            setRegisterNotice(null);
-            setRegisterOpen(true);
-          }}
-          disabled={tab === "Forecast"}
-          className="h-10 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          매출 등록
-        </button>
-      </div>
+      <RevenueYearGrid
+        year={revenueYear}
+        refreshKey={revenueRefreshKey}
+        onSummaryChange={setRevenueSummary}
+        onYearChange={setRevenueYear}
+        onRegister={() => {
+          setRegisterNotice(null);
+          setEditingRevenue(null);
+          setRegisterOpen(true);
+        }}
+        onEditRevenue={(revenue) => {
+          setRegisterNotice(null);
+          setEditingRevenue(revenue);
+          setRegisterOpen(true);
+        }}
+        onChanged={() => setRevenueRefreshKey((prev) => prev + 1)}
+      />
 
       {registerNotice ? (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
@@ -1240,56 +1810,120 @@ function RevenueManagementView() {
 
       <RevenueRegisterModal
         open={registerOpen}
-        onClose={() => setRegisterOpen(false)}
-        defaultCategory={revenueCategoryForTab(tab)}
-        onSuccess={() =>
-          setRegisterNotice("매출이 등록되었습니다. 목록은 곧 실데이터와 연동됩니다.")
-        }
+        onClose={() => {
+          setRegisterOpen(false);
+          setEditingRevenue(null);
+        }}
+        defaultCategory="SI 용역"
+        editRevenue={editingRevenue}
+        onSuccess={() => {
+          setRegisterNotice(
+            editingRevenue ? "매출이 수정되었습니다." : "매출이 등록되었습니다.",
+          );
+          setRevenueRefreshKey((prev) => prev + 1);
+          setEditingRevenue(null);
+        }}
       />
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
+      <section className="grid gap-4 lg:grid-cols-2 lg:items-stretch">
+        <RevenueSummaryCard
           title="계약 매출"
-          value="1,124,000,000원"
-          note="계약된 매출 총액"
+          subtitle={`${revenueYear}년 확정 기준 · 입금 매출은 현재 연도면 오늘 기준, 과거 연도면 연말 기준`}
           tone="sky"
+          marker="계"
+          lines={[
+            {
+              label: "확정 매출",
+              value: revenueSummary.confirmedRevenue,
+              count: revenueSummary.confirmedRevenueCount,
+              tone: "sky",
+              note: "당해년도에 계약된 매출 합계",
+            },
+            {
+              label: "수금 매출",
+              value: revenueSummary.receivedRevenue,
+              count: revenueSummary.receivedRevenueCount,
+              tone: "emerald",
+              note: "확정일이 당월 기준까지의 합계",
+            },
+            {
+              label: "미수 잔액",
+              value: revenueSummary.outstandingRevenue,
+              count: revenueSummary.outstandingRevenueCount,
+              tone: "rose",
+              note: "확정 매출 - 입금 매출",
+            },
+          ]}
         />
-        <MetricCard
-          title="예정 매출"
-          value="322,000,000원"
-          note="향후 30일 예상 수금"
+        <RevenueSummaryCard
+          title="예상 매출"
+          subtitle={`${revenueYear}년 등록 기준`}
           tone="amber"
-        />
-        <MetricCard
-          title="입금 완료"
-          value="718,000,000원"
-          note="실제 입금 확인분"
-          tone="emerald"
-        />
-        <MetricCard
-          title="미수 잔액"
-          value="84,000,000원"
-          note="지연 / 확인 필요"
-          tone="rose"
+          marker="예"
+          lines={[
+            {
+              label: "예상 매출",
+              value: revenueSummary.forecastRevenue,
+              count: revenueSummary.forecastRevenueCount,
+              tone: "amber",
+              note: "당해년도에 등록된 모든 매출 합계",
+            },
+            {
+              label: "확정 매출",
+              value: revenueSummary.confirmedRevenue,
+              count: revenueSummary.confirmedRevenueCount,
+              tone: "sky",
+              note: "당해년도에 계약된 매출 합계",
+            },
+            {
+              label: "목표 매출",
+              value: revenueSummary.targetRevenue,
+              count: revenueSummary.targetRevenueCount,
+              tone: "violet",
+              note: "예상 매출 - 확정 매출",
+            },
+          ]}
         />
       </section>
 
-      <Surface className="p-5">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h3 className="text-base font-semibold text-slate-900">매출 하위 메뉴</h3>
-            <p className="mt-1 text-sm text-slate-500">
-              프로젝트, SM, 임대, 기타, Forecast를 분리해서 관리합니다.
-            </p>
+      <div className="space-y-5">
+        {selectedRevenueKinds.includes("매출 목표") ? (
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            {revenueForecastRows.map((row) => (
+              <div key={row.year} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="text-sm font-semibold text-slate-900">{row.year}</p>
+                <p className="mt-1 text-xs text-slate-500">목표 {row.target}</p>
+                <p className="mt-2 text-sm text-slate-700">{row.actual} / {row.rate === 0 ? "예측" : `${row.rate}%`}</p>
+              </div>
+            ))}
           </div>
-          <Badge tone="slate">프로젝트 연계</Badge>
+        ) : null}
+
+        <div className="mt-5">
+          <RevenueApiPanel
+            refreshKey={revenueRefreshKey}
+            year={revenueYear}
+            onYearChange={setRevenueYear}
+            selectedKinds={selectedRevenueKinds}
+            onToggleKind={toggleRevenueKind}
+            onRegister={() => {
+              setRegisterNotice(null);
+              setEditingRevenue(null);
+              setRegisterOpen(true);
+            }}
+            onEditRevenue={(revenue) => {
+              setRegisterNotice(null);
+              setEditingRevenue(revenue);
+              setRegisterOpen(true);
+            }}
+          />
         </div>
 
-        <div className="mt-4">
+        <div className="hidden">
           <TabStrip tabs={revenueTabs} active={tab} onChange={setTab} />
         </div>
 
-        <div className="mt-5">
+        <div className="hidden">
           {tab === "프로젝트" ? (
             <div className="space-y-4">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
@@ -1509,101 +2143,103 @@ function RevenueManagementView() {
             </div>
           )}
         </div>
-      </Surface>
+      </div>
     </section>
   );
 }
 
 function ExpenseManagementView() {
-  const [tab, setTab] = useState<(typeof expenseTabs)[number]["value"]>("전체");
-  const visibleRows =
-    tab === "전체"
-      ? expenseRows
-      : expenseRows.filter((row) => row.category === tab);
+  const [expenseSummary, setExpenseSummary] = useState<ExpenseSummary>({
+    expectedExpense: 0,
+    actualExpense: 0,
+    adjustmentAmount: 0,
+    reserveAmount: 0,
+  });
+
+  const expenseSummaryCards: Array<KpiCard & { marker: string }> = [
+    {
+      title: "예상지출",
+      value: formatWon(expenseSummary.expectedExpense),
+      note: "지급 예정 건 합계",
+      tone: "amber",
+      marker: "예",
+    },
+    {
+      title: "실제지출",
+      value: formatWon(expenseSummary.actualExpense),
+      note: "지급 완료 건 합계",
+      tone: "sky",
+      marker: "실",
+    },
+    {
+      title: "보정금액",
+      value: formatWon(expenseSummary.adjustmentAmount),
+      note: "수정 / 차감 보정",
+      tone: "rose",
+      marker: "보",
+    },
+    {
+      title: "예약/충당",
+      value: formatWon(expenseSummary.reserveAmount),
+      note: "고정비 미지급 합계",
+      tone: "emerald",
+      marker: "충",
+    },
+  ];
 
   return (
     <section className="space-y-5">
       <PageIntro
         eyebrow="지출 관리"
         title="예상금액, 실제금액, 보정금액을 분리해 지출을 관리합니다."
-        description="관리비와 운영비는 부가세 포함, 용역비는 부가세 제외, 인건비는 부가세 없음으로 표시합니다. 상태는 예정 / 지급완료 / 지연으로 구분합니다."
+        description="관리비와 운영비는 부가세 포함, 용역비는 부가세 제외, 인건비는 부가세 없음으로 표시합니다. 상태는 예정 / 지급완료 / 지연으로 구분하며, 등록·수정·삭제를 바로 처리합니다."
         asideLabel="지출 관리 기준"
         asideValue="지출은 현금 기준과 회계 기준을 함께 보되, 보정금액을 별도로 두어 실제 현금 유출과 손익을 분리합니다."
       />
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {expenseSummaryKpis.map((item) => (
-          <MetricCard key={item.title} {...item} />
+      <section className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
+        {expenseSummaryCards.map((item) => (
+          <ExpenseSummaryCard key={item.title} {...item} />
         ))}
       </section>
 
-      <Surface className="p-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-          <div>
-            <h3 className="text-base font-semibold text-slate-900">지출 필터</h3>
-            <p className="mt-1 text-sm text-slate-500">
-              카테고리별로 지출 흐름을 나눠서 봅니다.
-            </p>
-          </div>
-          <Badge tone="slate">예상 / 실제 / 보정 분리</Badge>
-        </div>
-
-        <div className="mt-4">
-          <TabStrip tabs={expenseTabs} active={tab} onChange={setTab} />
-        </div>
-
-        <div className="mt-5 overflow-x-auto">
-          <table className="min-w-full border-separate border-spacing-0">
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-[0.16em] text-slate-500">
-                <th className="border-b border-slate-200 px-4 py-3">지출일</th>
-                <th className="border-b border-slate-200 px-4 py-3">항목</th>
-                <th className="border-b border-slate-200 px-4 py-3">구분</th>
-                <th className="border-b border-slate-200 px-4 py-3">금액</th>
-                <th className="border-b border-slate-200 px-4 py-3">부가세 포함 여부</th>
-                <th className="border-b border-slate-200 px-4 py-3">부가세</th>
-                <th className="border-b border-slate-200 px-4 py-3">보정금액</th>
-                <th className="border-b border-slate-200 px-4 py-3">상태</th>
-                <th className="border-b border-slate-200 px-4 py-3">메모</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRows.map((row) => (
-                <tr key={`${row.item}-${row.date}`} className="align-top">
-                  <td className="border-b border-slate-100 px-4 py-4 text-sm text-slate-600">
-                    {row.date}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-4">
-                    <p className="font-medium text-slate-900">{row.item}</p>
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-4 text-sm text-slate-600">
-                    {row.category}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-4 text-sm font-medium text-slate-900">
-                    {row.amount}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-4 text-sm text-slate-600">
-                    {row.vatIncluded}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-4 text-sm text-slate-600">
-                    {row.vat}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-4 text-sm text-slate-600">
-                    {row.correction}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-4">
-                    <Badge tone={row.tone}>{row.status}</Badge>
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-4 text-sm leading-6 text-slate-500">
-                    {row.memo}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Surface>
+      <ExpenseApiPanel onSummaryChange={setExpenseSummary} />
     </section>
+  );
+}
+
+function ExpenseSummaryCard({
+  title,
+  value,
+  note,
+  tone,
+  marker,
+}: KpiCard & { marker: string }) {
+  return (
+    <Surface className="h-full overflow-hidden">
+      <div className={`h-1 ${barClass(tone)}`} />
+      <div className="p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3">
+          <span
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-sm font-bold ${toneClass(tone)}`}
+            aria-hidden="true"
+          >
+            {marker}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-slate-900">{title}</p>
+            <p className="mt-1 text-xs leading-5 text-slate-500">{note}</p>
+          </div>
+          <span className={`inline-flex shrink-0 rounded-md border px-2 py-1 text-[11px] font-medium ${toneClass(tone)}`}>
+            실데이터
+          </span>
+        </div>
+        <div className="mt-4">
+          <p className="text-xs font-medium text-slate-500">{title}</p>
+          <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{value}</p>
+        </div>
+      </div>
+    </Surface>
   );
 }
 
@@ -1613,29 +2249,24 @@ function WorkforceManagementView() {
   return (
     <section className="space-y-5">
       <PageIntro
-        eyebrow="인건비 관리"
-        title="인원, 급여, 4대보험, 퇴직충당을 현금 기준과 함께 관리합니다."
-        description="인건비는 부가세가 없고, 프로젝트 배부와 실제 급여 / 충당을 분리해 봅니다. 필요한 경우 프로젝트 손익과 연결합니다."
-        asideLabel="인건비 관리 기준"
-        asideValue="급여와 4대보험, 퇴직충당을 현금 예약으로 보고, 실지급 시점과 회계 충당 시점을 분리합니다."
+        eyebrow="인력관리"
+        title="인력 풀과 프로젝트 배정을 함께 관리하는 초안을 구성합니다."
+        description="인력관리는 단순 급여 관리가 아니라 프로젝트 배정의 기준 정보가 되어야 합니다. 인원별 월 원가, 배정률, 가용 상태를 프로젝트 관리와 연결해 프로젝트 수익성 계산의 기준으로 사용합니다."
+        asideLabel="인력관리 기준"
+        asideValue="인원별 월 원가와 배정률을 먼저 관리하고, 프로젝트별 투입 인원과 예상 수익성 계산에 연결합니다."
       />
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <MetricCard title="인원수" value="12명" note="정규직 / 계약직 합산" tone="sky" />
-        <MetricCard title="월 급여" value="28,400,000원" note="이번 달 급여 기준" tone="rose" />
-        <MetricCard title="4대보험" value="6,210,000원" note="예약 항목" tone="amber" />
-        <MetricCard title="퇴직충당" value="3,120,000원" note="회계 / 현금 분리" tone="emerald" />
-      </section>
+      <WorkforcePlanningDraftBoard />
 
       <Surface className="p-5">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">인건비 하위 메뉴</h3>
+            <h3 className="text-base font-semibold text-slate-900">인건비/충당 참고 관리</h3>
             <p className="mt-1 text-sm text-slate-500">
-              인원현황 / 급여 / 4대보험 / 퇴직충당을 분리해 봅니다.
+              급여, 4대보험, 퇴직충당은 인력 배정의 원가 기준으로 함께 참고합니다.
             </p>
           </div>
-          <Badge tone="slate">프로젝트 배부 포함</Badge>
+          <Badge tone="slate">원가 기준 데이터</Badge>
         </div>
 
         <div className="mt-4">
@@ -2448,83 +3079,99 @@ function PlaceholderView({ title }: { title: string }) {
 
 export default function Home() {
   const [activeView, setActiveView] = useState<View>("dashboard");
+  const [hydratedActiveView, setHydratedActiveView] = useState(false);
   const activeTitle = viewTitles[activeView];
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const savedView = window.localStorage.getItem(activeViewStorageKey);
+
+      if (savedView && isView(savedView)) {
+        setActiveView(savedView);
+      }
+
+      setHydratedActiveView(true);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!hydratedActiveView || typeof window === "undefined") {
+      return;
+    }
+
+    window.localStorage.setItem(activeViewStorageKey, activeView);
+  }, [activeView, hydratedActiveView]);
 
   return (
     <main className="finance-light min-h-screen bg-white text-slate-900">
-      <div className="flex min-h-screen flex-col lg:flex-row">
-        <aside className="border-b border-slate-200 bg-white lg:fixed lg:inset-y-0 lg:left-0 lg:w-72 lg:border-b-0 lg:border-r">
-          <div className="flex h-16 items-center gap-3 px-5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-600 text-sm font-black text-white">
-              CF
+      <div className="flex min-h-screen flex-col">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+          <div className="space-y-3 px-4 py-3 sm:px-6 lg:px-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-sm font-black text-white">
+                  CF
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold tracking-wide text-slate-900">
+                    현금흐름 컨트롤
+                  </p>
+                  <p className="text-xs text-slate-500">CFO / {activeTitle}</p>
+                </div>
+              </div>
+
+              <div />
             </div>
-            <div>
-              <p className="text-sm font-semibold tracking-wide text-slate-900">
-                현금흐름 컨트롤
-              </p>
-              <p className="text-xs text-slate-500">현금흐름 우선 재무관리</p>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <nav className="flex min-w-0 flex-1 gap-2 overflow-x-auto">
+                {menuItems.map((item) => {
+                  const active = item.view === activeView;
+
+                  return (
+                    <button
+                      key={item.view}
+                      type="button"
+                      onClick={() => setActiveView(item.view)}
+                      className={[
+                        "flex h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-left text-sm font-medium transition",
+                        active
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : "border-transparent text-slate-500 hover:border-slate-200 hover:bg-slate-50 hover:text-slate-900",
+                      ].join(" ")}
+                      aria-pressed={active}
+                    >
+                      <span
+                        className={[
+                          "h-2 w-2 rounded-full",
+                          active ? "bg-emerald-500" : "bg-slate-300",
+                        ].join(" ")}
+                      />
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <h1 className="hidden shrink-0 text-lg font-semibold text-slate-900 md:block">
+                {activeTitle}
+              </h1>
             </div>
           </div>
+        </header>
 
-          <nav className="flex gap-2 overflow-x-auto px-4 pb-4 lg:flex-col lg:overflow-visible lg:px-3 lg:py-4">
-            {menuItems.map((item) => {
-              const active = item.view === activeView;
-
-              return (
-                <button
-                  key={item.view}
-                  type="button"
-                  onClick={() => setActiveView(item.view)}
-                  className={[
-                    "flex h-10 shrink-0 items-center gap-3 rounded-lg border px-3 text-left text-sm font-medium transition",
-                    active
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      : "border-transparent text-slate-500 hover:border-slate-200 hover:bg-slate-50 hover:text-slate-900",
-                  ].join(" ")}
-                  aria-pressed={active}
-                >
-                  <span
-                    className={[
-                      "h-2 w-2 rounded-full",
-                      active ? "bg-emerald-500" : "bg-slate-300",
-                    ].join(" ")}
-                  />
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
-
-        <section className="flex min-w-0 flex-1 flex-col lg:pl-72">
-          <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-            <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-slate-500">CFO / {activeTitle}</p>
-                <h1 className="truncate text-lg font-semibold text-slate-900">
-                  {activeTitle}
-                </h1>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <div className="hidden h-9 w-56 items-center rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-500 md:flex">
-                  검색
-                </div>
-                <button
-                  type="button"
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                >
-                  2026 상반기
-                </button>
-              </div>
-            </div>
-          </header>
-
+        <section className="flex min-w-0 flex-1 flex-col">
           <div className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
             {activeView === "dashboard" ? (
               <DashboardView />
             ) : activeView === "revenue" ? (
               <RevenueManagementView />
+            ) : activeView === "project" ? (
+              <ProjectManagementView />
+            ) : activeView === "employee" ? (
+              <EmployeeManagementView />
             ) : activeView === "expense" ? (
               <ExpenseManagementView />
             ) : activeView === "workforce" ? (

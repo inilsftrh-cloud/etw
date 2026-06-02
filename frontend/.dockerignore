@@ -1,7 +1,11 @@
 node_modules
+.next
+.tmp
 dist
 .git
 .gitignore
 Dockerfile
 npm-debug.log
+.next-dev*.log
+*.zip
 .env
